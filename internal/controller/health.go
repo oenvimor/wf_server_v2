@@ -6,7 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"wf_ollama/trace"
+	"wf_common/trace"
 
 	"wf_server_v2/internal/response"
 	"wf_server_v2/internal/service"

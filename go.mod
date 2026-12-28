@@ -44,9 +44,12 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 	wf_codex v0.0.0
+	wf_common v0.0.0
 	wf_ollama v0.0.0
 )
 
 replace wf_ollama => ../wf_ollama
 
 replace wf_codex => ../wf_codex
+
+replace wf_common => ../wf_common

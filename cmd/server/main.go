@@ -4,7 +4,7 @@ import (
 	"context"
 	"log"
 
-	"wf_ollama/trace"
+	"wf_common/trace"
 	"wf_server_v2/internal/bootstrap"
 )
 

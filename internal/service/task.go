@@ -15,7 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"wf_ollama/trace"
+	"wf_common/trace"
 
 	"wf_server_v2/internal/domain"
 )

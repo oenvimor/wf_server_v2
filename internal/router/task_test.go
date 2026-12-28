@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"wf_ollama/trace"
+	"wf_common/trace"
 
 	"wf_server_v2/internal/controller"
 	"wf_server_v2/internal/domain"

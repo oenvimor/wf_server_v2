@@ -15,7 +15,7 @@
 
 ## 本地启动
 
-[wf_ollama](../wf_ollama/README.md) 和 [wf_codex](../wf_codex/README.md) 是独立的 Go 服务模块，分别负责标题生成和创建会话。任务服务通过 OllamaService 和 CodexService 接口使用它们。三个仓库通过 go.mod 的 replace 在本地关联，需放在同一父目录下。
+[wf_ollama](../wf_ollama/README.md) 和 [wf_codex](../wf_codex/README.md) 是独立的 Go 服务模块，分别负责标题生成和创建会话。任务服务通过 OllamaService 和 CodexService 接口使用它们。服务端与两个模型服务共享 [wf_common](../wf_common/README.md) 中的 trace 包。四个仓库通过 go.mod 的 replace 在本地关联，需放在同一父目录下。
 
 需要 Go 1.26 和一个可连接的 MySQL 数据库。本地 V2 使用独立数据库 `wf_new`。启动会检查连接。首次启动或模型变更时，确认 DSN 指向目标库后运行 `go run ./cmd/migrate`。该命令根据 `internal/dao/models.go` 执行 GORM AutoMigrate，可能修改已有表。服务启动时不自动迁移。
 

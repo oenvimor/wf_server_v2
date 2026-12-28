@@ -2,7 +2,7 @@
 
 本工作区所有新增和修改的业务链路都必须沿用同一套 trace_id 约定。以下规则也适用于新增模块。
 
-- 统一使用 wf_ollama/trace。V2 HTTP 路由接入 traceRequest，由服务端建立调用链并通过 X-Trace-ID 响应头返回 ID。独立任务或独立调用入口使用 trace.Ensure(ctx)，继续传递其返回的 context。
+- 统一使用 wf_common/trace。V2 HTTP 路由接入 traceRequest，由服务端建立调用链并通过 X-Trace-ID 响应头返回 ID。独立任务或独立调用入口使用 trace.Ensure(ctx)，继续传递其返回的 context。
 - 从请求或任务入口到控制器、服务、数据访问和下游客户端，逐层传递同一个 context 或其派生 context。重试、降级和异步分支沿用原 ID，禁止在链路中用 context.Background() 或 context.TODO() 替换上下文。
 - 请求和任务相关日志（包括错误和降级日志）统一记录 trace_id，使用 trace.ID(ctx) 取值。下游 HTTP 请求通过 trace.Header 设置同一 ID。HTTP 入口和下游调用的完成日志记录状态或错误及耗时。
 - 新增或修改调用链时，测试覆盖相关边界，验证入口 ID 非空、响应头、日志与下游收到的 ID 一致。独立入口验证无 ID 时生成、有 ID 时复用。
