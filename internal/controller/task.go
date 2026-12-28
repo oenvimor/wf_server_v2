@@ -43,6 +43,9 @@ func (h *Task) Create(c *gin.Context) {
 		switch {
 		case errors.As(err, &invalid):
 			response.Error(c, http.StatusBadRequest, "validation_error", invalid.Error())
+		case errors.Is(err, domain.ErrThreadStart):
+			log.Printf("trace_id=%s 创建任务失败：%v", trace.ID(ctx), err)
+			response.Error(c, http.StatusBadGateway, "codex_thread_start_failed", "无法创建 Codex 会话")
 		case errors.Is(err, domain.ErrRequirementNotFound):
 			response.Error(c, http.StatusNotFound, "requirement_not_found", "需求不存在")
 		default:
@@ -56,5 +59,5 @@ func (h *Task) Create(c *gin.Context) {
 	if !created {
 		status = http.StatusOK
 	}
-	response.Success(c, status, response.CreateTaskResponse{ID: task.ID, Title: task.Title, Status: task.Status})
+	response.Success(c, status, response.CreateTaskResponse{ThreadID: task.ThreadID, ID: task.ID, Title: task.Title, Status: task.Status})
 }

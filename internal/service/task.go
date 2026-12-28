@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -27,20 +28,26 @@ type CreateTaskParams struct {
 }
 
 type TaskStore interface {
-	Create(context.Context, domain.Task) (domain.Task, bool, error)
+	Insert(context.Context, domain.Task) error
+	CreateFromRequirement(ctx context.Context, id string, build func(title string) (domain.Task, error)) (domain.Task, bool, error)
 }
 
 type OllamaService interface {
 	GenerateTaskTitle(context.Context, string) (string, error)
 }
 
+type CodexService interface {
+	StartThread(ctx context.Context, cwd string) (string, error)
+}
+
 type Task struct {
+	codexService  CodexService
 	repo          TaskStore
 	ollamaService OllamaService
 }
 
-func NewTask(repo TaskStore, ollamaService OllamaService) *Task {
-	return &Task{repo: repo, ollamaService: ollamaService}
+func NewTask(repo TaskStore, ollamaService OllamaService, codexService CodexService) *Task {
+	return &Task{codexService: codexService, repo: repo, ollamaService: ollamaService}
 }
 
 type TaskValidationError struct {
@@ -69,10 +76,32 @@ func (s *Task) Create(ctx context.Context, params CreateTaskParams) (domain.Task
 	}
 	if params.RequirementID != "" {
 		task.RequirementID = &params.RequirementID
-	} else {
-		task.Title = s.manualTitle(ctx, params.Requirement)
+		return s.repo.CreateFromRequirement(ctx, params.RequirementID, func(title string) (domain.Task, error) {
+			task.Title = title
+			return s.startSession(ctx, task)
+		})
 	}
-	return s.repo.Create(ctx, task)
+	task.Title = s.manualTitle(ctx, params.Requirement)
+	task, err = s.startSession(ctx, task)
+	if err != nil {
+		return domain.Task{}, false, err
+	}
+	if err = s.repo.Insert(ctx, task); err != nil {
+		return domain.Task{}, false, err
+	}
+	return task, true, nil
+}
+
+func (s *Task) startSession(ctx context.Context, task domain.Task) (domain.Task, error) {
+	id, err := s.codexService.StartThread(ctx, task.RepositoryPath)
+	if err != nil {
+		return domain.Task{}, fmt.Errorf("%w: %w", domain.ErrThreadStart, err)
+	}
+	if id == "" {
+		return domain.Task{}, domain.ErrThreadStart
+	}
+	task.ThreadID = id
+	return task, nil
 }
 
 func (s *Task) manualTitle(ctx context.Context, requirement string) string {

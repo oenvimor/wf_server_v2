@@ -15,14 +15,15 @@ func (m *MySQL) InsertTask(ctx context.Context, task domain.Task) error {
 	return m.db.WithContext(ctx).Create(&record).Error
 }
 
-func (m *MySQL) InsertTaskFromRequirement(ctx context.Context, task domain.Task) (domain.Task, bool, error) {
+func (m *MySQL) InsertTaskFromRequirement(ctx context.Context, id string, build func(title string) (domain.Task, error)) (domain.Task, bool, error) {
+	var task domain.Task
 	created := false
 	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var requirement requirementRecord
 		err := tx.
 			Clauses(clause.Locking{Strength: "UPDATE"}).
 			Select("title").
-			Where("id = ?", *task.RequirementID).
+			Where("id = ?", id).
 			Take(&requirement).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return domain.ErrRequirementNotFound
@@ -32,7 +33,7 @@ func (m *MySQL) InsertTaskFromRequirement(ctx context.Context, task domain.Task)
 		}
 
 		var existing taskRecord
-		err = tx.Where("requirement_id = ?", *task.RequirementID).Take(&existing).Error
+		err = tx.Where("requirement_id = ?", id).Take(&existing).Error
 		if err == nil {
 			task = domain.Task(existing)
 			return nil
@@ -41,7 +42,11 @@ func (m *MySQL) InsertTaskFromRequirement(ctx context.Context, task domain.Task)
 			return err
 		}
 
-		task.Title = requirement.Title
+		// Hold the requirement lock through session creation to avoid duplicate threads.
+		task, err = build(requirement.Title)
+		if err != nil {
+			return err
+		}
 		record := taskRecord(task)
 		if err := tx.Create(&record).Error; err != nil {
 			return err

@@ -31,7 +31,7 @@ func New() (*App, error) {
 	healthController := controller.NewHealth(healthService)
 
 	taskRepo := repo.NewTask(external.mysql)
-	taskService := service.NewTask(taskRepo, external.ollamaService)
+	taskService := service.NewTask(taskRepo, external.ollamaService, external.codexService)
 	taskController := controller.NewTask(taskService)
 
 	return &App{

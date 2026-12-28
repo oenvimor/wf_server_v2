@@ -11,7 +11,7 @@ import (
 )
 
 func TestRouterErrorResponses(t *testing.T) {
-	engine := New(nil, controller.NewTask(service.NewTask(nil, nil)))
+	engine := New(nil, controller.NewTask(service.NewTask(nil, nil, nil)))
 	tests := []struct {
 		method string
 		path   string

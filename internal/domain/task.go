@@ -2,12 +2,16 @@ package domain
 
 import (
 	"errors"
+
 	"time"
 )
 
 var ErrRequirementNotFound = errors.New("需求不存在")
 
+var ErrThreadStart = errors.New("创建 Codex 会话失败")
+
 type Task struct {
+	ThreadID               string    `json:"threadId"`
 	ID                     string    `json:"id"`
 	Title                  string    `json:"title"`
 	RepositoryPath         string    `json:"repositoryPath"`

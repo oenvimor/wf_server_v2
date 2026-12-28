@@ -43,7 +43,10 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
+	wf_codex v0.0.0
 	wf_ollama v0.0.0
 )
 
 replace wf_ollama => ../wf_ollama
+
+replace wf_codex => ../wf_codex

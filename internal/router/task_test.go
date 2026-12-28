@@ -48,20 +48,13 @@ func TestCreateTaskValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store := taskStoreFunc(func(_ context.Context, task domain.Task) (domain.Task, bool, error) {
-		if task.RequirementID != nil {
-			if *task.RequirementID == "11111111-1111-1111-1111-111111111111" {
-				return domain.Task{}, false, domain.ErrRequirementNotFound
-			}
-			task.Title = "沿用需求标题"
-		}
-		return task, true, nil
-	})
+	store := &taskStoreStub{}
 	var modelTraceID string
 	model := ollamaServiceStub{onGenerate: func(ctx context.Context) {
 		modelTraceID = trace.ID(ctx)
 	}}
-	engine := New(nil, controller.NewTask(service.NewTask(store, model)))
+	codex := &codexServiceStub{}
+	engine := New(nil, controller.NewTask(service.NewTask(store, model, codex)))
 	body := func(path, requirement, requirementID string) string {
 		t.Helper()
 		b, err := json.Marshal(controller.CreateTaskRequest{
@@ -75,6 +68,33 @@ func TestCreateTaskValidation(t *testing.T) {
 		return string(b)
 	}
 	valid := body(workspace, "  支持任务创建  ", "")
+	t.Run("session failure and retry", func(t *testing.T) {
+		data := body(workspace, "测试重试", "21c6d2ea-8557-420d-b7d6-5b7842df09cd")
+		post := func(want int) {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(data))
+			res := httptest.NewRecorder()
+			engine.ServeHTTP(res, req)
+			if res.Code != want {
+				t.Fatalf("status=%d body=%s", res.Code, res.Body)
+			}
+		}
+		codex.err = context.DeadlineExceeded
+		post(http.StatusBadGateway)
+		if store.saved.ID != "" {
+			t.Fatal("会话失败时写入了任务")
+		}
+		codex.err = nil
+		post(http.StatusCreated)
+		if store.saved.ThreadID != "thread-test" {
+			t.Fatal("没有保存会话 ID")
+		}
+		codex.traceID = ""
+		post(http.StatusOK)
+		if codex.traceID != "" {
+			t.Fatal("重复请求创建了新会话")
+		}
+	})
 	tests := []struct {
 		name, contentType, body, code string
 		status                        int
@@ -109,6 +129,7 @@ func TestCreateTaskValidation(t *testing.T) {
 				request.Header.Set("Content-Type", tt.contentType)
 			}
 			response := httptest.NewRecorder()
+			codex.traceID = ""
 			modelTraceID = ""
 			engine.ServeHTTP(response, request)
 			traceID := response.Header().Get(trace.Header)
@@ -137,17 +158,24 @@ func TestCreateTaskValidation(t *testing.T) {
 			if result.Detail == nil || *result.Detail != "" {
 				t.Fatalf("响应 detail 格式不正确：%s", response.Body)
 			}
+			if tt.status != http.StatusCreated && codex.traceID != "" {
+				t.Fatal("unexpected thread/start")
+			}
 			if tt.status == http.StatusCreated {
+				if codex.traceID != traceID {
+					t.Fatal("missing session trace")
+				}
 				var task struct {
-					ID     string `json:"id"`
-					Title  string `json:"title"`
-					Status string `json:"status"`
+					ThreadID string `json:"threadId"`
+					ID       string `json:"id"`
+					Title    string `json:"title"`
+					Status   string `json:"status"`
 				}
 				wantTitle := "任务创建"
 				if tt.name == "valid requirement task" {
 					wantTitle = "沿用需求标题"
 				}
-				if err := json.Unmarshal(result.Data, &task); err != nil || task.ID == "" || task.Title != wantTitle || task.Status != "pending" || result.Msg != "" {
+				if err := json.Unmarshal(result.Data, &task); err != nil || task.ThreadID != "thread-test" || task.ID == "" || task.Title != wantTitle || task.Status != "pending" || result.Msg != "" {
 					t.Fatalf("创建成功响应格式不正确：%s", response.Body)
 				}
 			} else if string(result.Data) != "{}" || result.Msg == "" {
@@ -165,10 +193,34 @@ func runGit(t *testing.T, dir string, args ...string) {
 	}
 }
 
-type taskStoreFunc func(context.Context, domain.Task) (domain.Task, bool, error)
+type taskStoreStub struct{ saved domain.Task }
 
-func (f taskStoreFunc) Create(ctx context.Context, task domain.Task) (domain.Task, bool, error) {
-	return f(ctx, task)
+func (s *taskStoreStub) Insert(_ context.Context, task domain.Task) error { s.saved = task; return nil }
+func (s *taskStoreStub) CreateFromRequirement(ctx context.Context, id string, build func(string) (domain.Task, error)) (domain.Task, bool, error) {
+	if id == "11111111-1111-1111-1111-111111111111" {
+		return domain.Task{}, false, domain.ErrRequirementNotFound
+	}
+	if s.saved.RequirementID != nil && *s.saved.RequirementID == id {
+		return s.saved, false, nil
+	}
+	task, err := build("沿用需求标题")
+	if err != nil {
+		return domain.Task{}, false, err
+	}
+	return task, true, s.Insert(ctx, task)
+}
+
+type codexServiceStub struct {
+	traceID string
+	err     error
+}
+
+func (c *codexServiceStub) StartThread(ctx context.Context, cwd string) (string, error) {
+	c.traceID = trace.ID(ctx)
+	if cwd == "" {
+		return "", domain.ErrThreadStart
+	}
+	return "thread-test", c.err
 }
 
 type ollamaServiceStub struct {
