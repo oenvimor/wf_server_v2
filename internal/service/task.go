@@ -28,6 +28,7 @@ type CreateTaskParams struct {
 }
 
 type TaskStore interface {
+	UpdateTaskExecution(ctx context.Context, task domain.Task) error
 	Create(context.Context, domain.Task) error
 	CreateFromRequirement(ctx context.Context, id string, build func(title string) (domain.Task, error)) (domain.Task, bool, error)
 }
@@ -37,6 +38,7 @@ type OllamaService interface {
 }
 
 type CodexService interface {
+	StartTurn(ctx context.Context, threadID, text string) (string, error)
 	StartThread(ctx context.Context, cwd string) (string, error)
 }
 
@@ -64,6 +66,14 @@ func (s *Task) Create(ctx context.Context, params CreateTaskParams) (domain.Task
 		return domain.Task{}, false, &TaskValidationError{Message: err.Error()}
 	}
 
+	task, created, err := s.createPending(ctx, params)
+	if err != nil || !created {
+		return task, created, err
+	}
+	return s.sendRequirement(ctx, task)
+}
+
+func (s *Task) createPending(ctx context.Context, params CreateTaskParams) (domain.Task, bool, error) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	task := domain.Task{
 		ID:                     uuid.NewString(),
@@ -82,12 +92,42 @@ func (s *Task) Create(ctx context.Context, params CreateTaskParams) (domain.Task
 		})
 	}
 	task.Title = s.manualTitle(ctx, params.Requirement)
-	task, err = s.startSession(ctx, task)
+	task, err := s.startSession(ctx, task)
 	if err != nil {
 		return domain.Task{}, false, err
 	}
 	if err = s.repo.Create(ctx, task); err != nil {
 		return domain.Task{}, false, err
+	}
+	return task, true, nil
+}
+
+// 需求行锁和事务已释放，只有实际创建任务的请求会发送首条消息。
+func (s *Task) sendRequirement(ctx context.Context, task domain.Task) (domain.Task, bool, error) {
+	message := task.Requirement
+	if task.ImplementationApproach != "" {
+		message += "\n\n实现思路：\n" + task.ImplementationApproach
+	}
+	// 已落库的任务即使 HTTP 客户端断开也要完成发送和状态回写。
+	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	id, sendErr := s.codexService.StartTurn(sendCtx, task.ThreadID, message)
+	task.TurnID = id
+	if sendErr == nil && id == "" {
+		sendErr = errors.New("Codex 未返回 turnId")
+	}
+	task.Status = "running"
+	if sendErr != nil {
+		task.Status = "failed"
+	}
+	saveCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer stop()
+	if err := s.repo.UpdateTaskExecution(saveCtx, task); err != nil {
+		log.Printf("trace_id=%s task_id=%s turn_id=%s 保存发送状态失败：%v，发送错误：%v", trace.ID(ctx), task.ID, id, err, sendErr)
+		return task, true, err
+	}
+	if sendErr != nil {
+		return task, true, fmt.Errorf("%w: %w", domain.ErrTurnStart, sendErr)
 	}
 	return task, true, nil
 }

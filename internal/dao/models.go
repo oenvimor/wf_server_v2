@@ -13,6 +13,7 @@ type requirementRecord struct {
 func (requirementRecord) TableName() string { return "workflow_requirements" }
 
 type taskRecord struct {
+	TurnID                 string    `gorm:"type:varchar(128)"`
 	ThreadID               string    `gorm:"type:varchar(128)"`
 	ID                     string    `gorm:"type:char(36);primaryKey;not null"`
 	Title                  string    `gorm:"type:varchar(255);not null"`

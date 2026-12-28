@@ -53,7 +53,7 @@ func TestCreateTaskValidation(t *testing.T) {
 	model := ollamaServiceStub{onGenerate: func(ctx context.Context) {
 		modelTraceID = trace.ID(ctx)
 	}}
-	codex := &codexServiceStub{}
+	codex := &codexServiceStub{store: store}
 	engine := New(nil, controller.NewTask(service.NewTask(store, model, codex)))
 	body := func(path, requirement, requirementID string) string {
 		t.Helper()
@@ -89,11 +89,32 @@ func TestCreateTaskValidation(t *testing.T) {
 		if store.saved.ThreadID != "thread-test" {
 			t.Fatal("没有保存会话 ID")
 		}
+		codex.turnTraceID = ""
 		codex.traceID = ""
 		post(http.StatusOK)
-		if codex.traceID != "" {
+		if codex.traceID != "" || codex.turnTraceID != "" {
 			t.Fatal("重复请求创建了新会话")
 		}
+	})
+	t.Run("turn failure and state persistence", func(t *testing.T) {
+		data := strings.TrimSuffix(valid, "}") + `,"implementationApproach":"  分步验证  "}`
+		post := func(want int, code string) {
+			t.Helper()
+			res := httptest.NewRecorder()
+			engine.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(data)))
+			if res.Code != want || !strings.Contains(res.Body.String(), code) {
+				t.Fatal(res.Code, res.Body)
+			}
+		}
+		codex.turnErr = context.DeadlineExceeded
+		post(502, "codex_turn_start_failed")
+		if store.saved.Status != "failed" || store.saved.TurnID != "" || codex.message != "支持任务创建\n\n实现思路：\n分步验证" {
+			t.Fatal(store.saved, codex.message)
+		}
+		codex.turnErr = nil
+		store.updateErr = context.DeadlineExceeded
+		post(503, "task_turn_update_failed")
+		store.updateErr = nil
 	})
 	tests := []struct {
 		name, contentType, body, code string
@@ -129,6 +150,7 @@ func TestCreateTaskValidation(t *testing.T) {
 				request.Header.Set("Content-Type", tt.contentType)
 			}
 			response := httptest.NewRecorder()
+			codex.turnTraceID = ""
 			codex.traceID = ""
 			modelTraceID = ""
 			engine.ServeHTTP(response, request)
@@ -158,14 +180,18 @@ func TestCreateTaskValidation(t *testing.T) {
 			if result.Detail == nil || *result.Detail != "" {
 				t.Fatalf("响应 detail 格式不正确：%s", response.Body)
 			}
-			if tt.status != http.StatusCreated && codex.traceID != "" {
+			if tt.status != http.StatusCreated && (codex.traceID != "" || codex.turnTraceID != "") {
 				t.Fatal("unexpected thread/start")
 			}
 			if tt.status == http.StatusCreated {
-				if codex.traceID != traceID {
+				if codex.message != store.saved.Requirement {
+					t.Fatal("需求正文不一致")
+				}
+				if codex.traceID != traceID || codex.turnTraceID != traceID || store.updateTraceID != traceID {
 					t.Fatal("missing session trace")
 				}
 				var task struct {
+					TurnID   string `json:"turnId"`
 					ThreadID string `json:"threadId"`
 					ID       string `json:"id"`
 					Title    string `json:"title"`
@@ -175,7 +201,7 @@ func TestCreateTaskValidation(t *testing.T) {
 				if tt.name == "valid requirement task" {
 					wantTitle = "沿用需求标题"
 				}
-				if err := json.Unmarshal(result.Data, &task); err != nil || task.ThreadID != "thread-test" || task.ID == "" || task.Title != wantTitle || task.Status != "pending" || result.Msg != "" {
+				if err := json.Unmarshal(result.Data, &task); err != nil || task.ThreadID != "thread-test" || task.ID == "" || task.Title != wantTitle || task.Status != "running" || task.TurnID != "turn-test" || result.Msg != "" {
 					t.Fatalf("创建成功响应格式不正确：%s", response.Body)
 				}
 			} else if string(result.Data) != "{}" || result.Msg == "" {
@@ -193,7 +219,20 @@ func runGit(t *testing.T, dir string, args ...string) {
 	}
 }
 
-type taskStoreStub struct{ saved domain.Task }
+type taskStoreStub struct {
+	saved         domain.Task
+	updateTraceID string
+	updateErr     error
+}
+
+func (s *taskStoreStub) UpdateTaskExecution(ctx context.Context, task domain.Task) error {
+	s.updateTraceID = trace.ID(ctx)
+	if s.updateErr != nil {
+		return s.updateErr
+	}
+	s.saved = task
+	return nil
+}
 
 func (s *taskStoreStub) Create(_ context.Context, task domain.Task) error { s.saved = task; return nil }
 func (s *taskStoreStub) CreateFromRequirement(ctx context.Context, id string, build func(string) (domain.Task, error)) (domain.Task, bool, error) {
@@ -210,9 +249,24 @@ func (s *taskStoreStub) CreateFromRequirement(ctx context.Context, id string, bu
 	return task, true, s.Create(ctx, task)
 }
 
+func (c *codexServiceStub) StartTurn(ctx context.Context, threadID, text string) (string, error) {
+	c.turnTraceID = trace.ID(ctx)
+	c.message = text
+	if c.store.saved.Status != "pending" || threadID != c.store.saved.ThreadID {
+		return "", domain.ErrTurnStart
+	}
+	if c.turnErr != nil {
+		return "", c.turnErr
+	}
+	return "turn-test", nil
+}
+
 type codexServiceStub struct {
-	traceID string
-	err     error
+	store                *taskStoreStub
+	turnTraceID, message string
+	turnErr              error
+	traceID              string
+	err                  error
 }
 
 func (c *codexServiceStub) StartThread(ctx context.Context, cwd string) (string, error) {

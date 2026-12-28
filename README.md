@@ -61,10 +61,12 @@ HTTP 状态码表示请求结果。响应体始终包含 `code`、`data`、`msg`
 
 - 手动创建使用本地 Ollama 生成约 10 字的标题。模型和标题提示词由 `wf_ollama` 管理。Ollama 无法生成有效标题时，从需求正文提取。
 - 从需求转开发时，用 `requirementId` 查询 V2 数据库的 `workflow_requirements`，直接沿用需求标题。找不到需求时返回 HTTP 404。已有开发任务时返回 HTTP 200 和原任务。本批提供需求标题表，暂未实现需求录入接口。
-- 新任务以校验后的仓库目录为 `cwd` 调用 Codex `thread/start`，将返回的会话 ID 保存到 `workflow_tasks.thread_id`。成功返回 HTTP 201，`data` 包含 `id`、`title`、`threadId` 和初始状态 `pending`。不会发送 `turn/start` 或执行需求。
+- 新任务以校验后的仓库目录为 `cwd` 调用 Codex `thread/start`，将返回的会话 ID 保存到 `workflow_tasks.thread_id`。任务以 `pending` 落库，提交事务后调用 `turn/start`。消息包含需求正文，若有实现思路则另起一段追加。此操作会启动 Codex 执行，沿用本机权限设置。
+- Codex 确认接收后保存 `workflow_tasks.turn_id`，返回 HTTP 201，`data` 包含 `id`、`title`、`threadId`、`turnId` 和状态 `running`。当前未处理执行完成事件，状态仅反映发送结果。
+- 消息发送失败或超时时保留任务并标为 `failed`，返回 HTTP 502 和 `codex_turn_start_failed`。状态回写失败返回 HTTP 503 和 `task_turn_update_failed`，任务可能停留在 `pending`。超时或写库失败时 Codex 可能已开始执行，请先核对会话。重复提交同一需求 ID 不会重发消息。
 - 同一需求并发创建时通过需求行锁去重。已有任务直接返回，迁移前没有会话的历史任务返回空 `threadId`。
 - 先运行 `go run ./cmd/migrate` 添加字段。V2 在监听 HTTP 前启动并初始化本机 `codex app-server --stdio`，可通过 `WF_V2_CODEX_BIN` 指定可执行文件路径。初始化失败会终止服务启动，数据库迁移命令无需 Codex。会话创建串行执行，含排队超时 30 秒。失败返回 HTTP 502 和 `codex_thread_start_failed`，不插入新任务。
-- 目前仅保存会话 ID，未实现进程重启后的会话恢复。首次发送消息前的空会话可能仅存在于 App Server 内存。若创建会话后数据库写入失败，数据库事务无法撤销外部会话。
+- 目前未实现进程重启后的会话恢复。首次发送消息前的空会话可能仅存在于 App Server 内存。若创建会话后数据库写入失败，数据库事务无法撤销外部会话。
 
 ```sh
 curl -i http://127.0.0.1:8788/api/tasks \

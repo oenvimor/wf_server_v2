@@ -22,3 +22,7 @@ func (r *Task) Create(ctx context.Context, task domain.Task) error {
 func (r *Task) CreateFromRequirement(ctx context.Context, id string, build func(title string) (domain.Task, error)) (domain.Task, bool, error) {
 	return r.mysql.CreateTaskFromRequirement(ctx, id, build)
 }
+
+func (r *Task) UpdateTaskExecution(ctx context.Context, task domain.Task) error {
+	return r.mysql.UpdateTaskExecution(ctx, task)
+}

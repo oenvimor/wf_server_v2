@@ -43,9 +43,14 @@ func (h *Task) Create(c *gin.Context) {
 		switch {
 		case errors.As(err, &invalid):
 			response.Error(c, http.StatusBadRequest, "validation_error", invalid.Error())
+		case errors.Is(err, domain.ErrTurnStart):
+			log.Printf("trace_id=%s task_id=%s 发送需求失败：%v", trace.ID(ctx), task.ID, err)
+			response.Error(c, http.StatusBadGateway, "codex_turn_start_failed", "任务已保存，未能确认 Codex 开始执行")
 		case errors.Is(err, domain.ErrThreadStart):
 			log.Printf("trace_id=%s 创建任务失败：%v", trace.ID(ctx), err)
 			response.Error(c, http.StatusBadGateway, "codex_thread_start_failed", "无法创建 Codex 会话")
+		case created:
+			response.Error(c, http.StatusServiceUnavailable, "task_turn_update_failed", "任务已保存，发送状态回写失败，请勿重复提交")
 		case errors.Is(err, domain.ErrRequirementNotFound):
 			response.Error(c, http.StatusNotFound, "requirement_not_found", "需求不存在")
 		default:
@@ -59,5 +64,5 @@ func (h *Task) Create(c *gin.Context) {
 	if !created {
 		status = http.StatusOK
 	}
-	response.Success(c, status, response.CreateTaskResponse{ThreadID: task.ThreadID, ID: task.ID, Title: task.Title, Status: task.Status})
+	response.Success(c, status, response.CreateTaskResponse{TurnID: task.TurnID, ThreadID: task.ThreadID, ID: task.ID, Title: task.Title, Status: task.Status})
 }

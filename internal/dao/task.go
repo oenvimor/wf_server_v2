@@ -56,3 +56,17 @@ func (m *MySQL) CreateTaskFromRequirement(ctx context.Context, id string, build 
 	})
 	return task, created, err
 }
+
+func (m *MySQL) UpdateTaskExecution(ctx context.Context, task domain.Task) error {
+	result := m.db.WithContext(ctx).Model(&taskRecord{}).
+		Where("id = ? AND status = ?", task.ID, "pending").
+		Select("TurnID", "Status", "UpdatedAt").
+		Updates(taskRecord{TurnID: task.TurnID, Status: task.Status})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errors.New("任务不存在或不再处于 pending 状态")
+	}
+	return nil
+}
