@@ -6,6 +6,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"wf_ollama/trace"
+
+	"wf_server_v2/internal/response"
 	"wf_server_v2/internal/service"
 )
 
@@ -18,10 +21,11 @@ func NewHealth(service *service.Health) *Health {
 }
 
 func (h *Health) Check(c *gin.Context) {
-	if err := h.service.Check(c.Request.Context()); err != nil {
-		log.Printf("数据库健康检查失败：%v", err)
-		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable"})
+	ctx := c.Request.Context()
+	if err := h.service.Check(ctx); err != nil {
+		log.Printf("trace_id=%s 数据库健康检查失败：%v", trace.ID(ctx), err)
+		response.Error(c, http.StatusServiceUnavailable, "database_unavailable", "数据库暂时不可用")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	response.Success(c, http.StatusOK, response.HealthResponse{Status: "ok"})
 }

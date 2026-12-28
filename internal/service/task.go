@@ -1,0 +1,194 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/google/uuid"
+
+	"wf_ollama/trace"
+
+	"wf_server_v2/internal/domain"
+)
+
+type CreateTaskParams struct {
+	RepositoryPath         string
+	Requirement            string
+	ImplementationApproach string
+	RequirementID          string
+}
+
+type TaskStore interface {
+	Create(context.Context, domain.Task) (domain.Task, bool, error)
+}
+
+type OllamaService interface {
+	GenerateTaskTitle(context.Context, string) (string, error)
+}
+
+type Task struct {
+	repo          TaskStore
+	ollamaService OllamaService
+}
+
+func NewTask(repo TaskStore, ollamaService OllamaService) *Task {
+	return &Task{repo: repo, ollamaService: ollamaService}
+}
+
+type TaskValidationError struct {
+	Message string
+}
+
+func (e *TaskValidationError) Error() string {
+	return e.Message
+}
+
+func (s *Task) Create(ctx context.Context, params CreateTaskParams) (domain.Task, bool, error) {
+	params, err := s.ValidateCreate(ctx, params)
+	if err != nil {
+		return domain.Task{}, false, &TaskValidationError{Message: err.Error()}
+	}
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	task := domain.Task{
+		ID:                     uuid.NewString(),
+		RepositoryPath:         params.RepositoryPath,
+		Requirement:            params.Requirement,
+		ImplementationApproach: params.ImplementationApproach,
+		Status:                 "pending",
+		CreatedAt:              now,
+		UpdatedAt:              now,
+	}
+	if params.RequirementID != "" {
+		task.RequirementID = &params.RequirementID
+	} else {
+		task.Title = s.manualTitle(ctx, params.Requirement)
+	}
+	return s.repo.Create(ctx, task)
+}
+
+func (s *Task) manualTitle(ctx context.Context, requirement string) string {
+	title, err := s.ollamaService.GenerateTaskTitle(ctx, requirement)
+	if err == nil {
+		return title
+	}
+	log.Printf("trace_id=%s Ollama 生成任务标题失败，使用需求正文：%v", trace.ID(ctx), err)
+
+	for line := range strings.SplitSeq(requirement, "\n") {
+		if title := shortTitle(line); title != "" {
+			return title
+		}
+	}
+	return "新开发任务"
+}
+
+func shortTitle(text string) string {
+	text = strings.TrimFunc(text, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsPunct(r)
+	})
+	runes := []rune(text)
+	if len(runes) > 10 {
+		return strings.TrimSpace(string(runes[:10]))
+	}
+	return text
+}
+
+func (s *Task) ValidateCreate(ctx context.Context, params CreateTaskParams) (CreateTaskParams, error) {
+	params.RepositoryPath = strings.TrimSpace(params.RepositoryPath)
+	params.Requirement = strings.TrimSpace(params.Requirement)
+	params.ImplementationApproach = strings.TrimSpace(params.ImplementationApproach)
+	params.RequirementID = strings.TrimSpace(params.RequirementID)
+
+	if !filepath.IsAbs(params.RepositoryPath) {
+		return CreateTaskParams{}, errors.New("repositoryPath 必须是绝对路径")
+	}
+	if params.Requirement == "" {
+		return CreateTaskParams{}, errors.New("requirement 不能为空")
+	}
+	if params.RequirementID != "" && (len(params.RequirementID) != 36 || uuid.Validate(params.RequirementID) != nil) {
+		return CreateTaskParams{}, errors.New("requirementId 必须是有效的 UUID")
+	}
+
+	path, err := resolveDirectory(params.RepositoryPath)
+	if err != nil {
+		return CreateTaskParams{}, errors.New("repositoryPath 不存在、不可访问或不是目录")
+	}
+	if err := checkGitWorkspace(ctx, path); err != nil {
+		return CreateTaskParams{}, err
+	}
+	params.RepositoryPath = path
+	return params, nil
+}
+
+func resolveDirectory(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", errors.New("路径不是目录")
+	}
+	return resolved, nil
+}
+
+func checkGitWorkspace(ctx context.Context, workspace string) error {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return errors.New("找不到 Git，无法校验仓库")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	found := false
+	err = filepath.WalkDir(workspace, func(path string, entry fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if walkErr != nil {
+			if path == workspace {
+				return walkErr
+			}
+			return nil
+		}
+		if !entry.IsDir() {
+			return nil
+		}
+		if path != workspace && entry.Name() == ".git" {
+			return filepath.SkipDir
+		}
+
+		// 普通仓库使用 .git 目录，linked worktree 和子模块可以使用 .git 文件。
+		if _, err := os.Lstat(filepath.Join(path, ".git")); err != nil {
+			return nil
+		}
+		output, err := exec.CommandContext(ctx, git, "-C", path, "rev-parse", "--show-toplevel").Output()
+		if err == nil && filepath.Clean(strings.TrimSuffix(string(output), "\n")) == path {
+			found = true
+			return filepath.SkipAll
+		}
+		return ctx.Err()
+	})
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errors.New("Git 仓库扫描超时，请选择更具体的目录")
+	}
+	if err != nil {
+		return errors.New("无法扫描所选目录")
+	}
+	if !found {
+		return errors.New("所选目录下未找到有效的 Git 仓库")
+	}
+	return nil
+}
