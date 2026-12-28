@@ -10,12 +10,12 @@ import (
 	"wf_server_v2/internal/domain"
 )
 
-func (m *MySQL) InsertTask(ctx context.Context, task domain.Task) error {
+func (m *MySQL) CreateTask(ctx context.Context, task domain.Task) error {
 	record := taskRecord(task)
 	return m.db.WithContext(ctx).Create(&record).Error
 }
 
-func (m *MySQL) InsertTaskFromRequirement(ctx context.Context, id string, build func(title string) (domain.Task, error)) (domain.Task, bool, error) {
+func (m *MySQL) CreateTaskFromRequirement(ctx context.Context, id string, build func(title string) (domain.Task, error)) (domain.Task, bool, error) {
 	var task domain.Task
 	created := false
 	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

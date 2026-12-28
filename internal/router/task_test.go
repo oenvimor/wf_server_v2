@@ -195,7 +195,7 @@ func runGit(t *testing.T, dir string, args ...string) {
 
 type taskStoreStub struct{ saved domain.Task }
 
-func (s *taskStoreStub) Insert(_ context.Context, task domain.Task) error { s.saved = task; return nil }
+func (s *taskStoreStub) Create(_ context.Context, task domain.Task) error { s.saved = task; return nil }
 func (s *taskStoreStub) CreateFromRequirement(ctx context.Context, id string, build func(string) (domain.Task, error)) (domain.Task, bool, error) {
 	if id == "11111111-1111-1111-1111-111111111111" {
 		return domain.Task{}, false, domain.ErrRequirementNotFound
@@ -207,7 +207,7 @@ func (s *taskStoreStub) CreateFromRequirement(ctx context.Context, id string, bu
 	if err != nil {
 		return domain.Task{}, false, err
 	}
-	return task, true, s.Insert(ctx, task)
+	return task, true, s.Create(ctx, task)
 }
 
 type codexServiceStub struct {

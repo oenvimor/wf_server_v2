@@ -28,7 +28,7 @@ type CreateTaskParams struct {
 }
 
 type TaskStore interface {
-	Insert(context.Context, domain.Task) error
+	Create(context.Context, domain.Task) error
 	CreateFromRequirement(ctx context.Context, id string, build func(title string) (domain.Task, error)) (domain.Task, bool, error)
 }
 
@@ -86,7 +86,7 @@ func (s *Task) Create(ctx context.Context, params CreateTaskParams) (domain.Task
 	if err != nil {
 		return domain.Task{}, false, err
 	}
-	if err = s.repo.Insert(ctx, task); err != nil {
+	if err = s.repo.Create(ctx, task); err != nil {
 		return domain.Task{}, false, err
 	}
 	return task, true, nil

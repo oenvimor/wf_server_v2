@@ -16,3 +16,5 @@
 # MySQL
 
 使用 GORM 模型管理 MySQL 表结构、索引和数据读写。模型定义在 internal/dao，迁移通过 go run ./cmd/migrate 显式执行。
+
+写入方法按业务行为命名。新增使用 `Create`，修改已有记录使用 `Update`，不存在时创建、已存在时修改使用 `Upsert`。避免使用 `Insert`。重复请求仅返回原记录且不修改数据时，保留 `Create` 语义。

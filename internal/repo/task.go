@@ -15,10 +15,10 @@ func NewTask(mysql *dao.MySQL) *Task {
 	return &Task{mysql: mysql}
 }
 
-func (r *Task) Insert(ctx context.Context, task domain.Task) error {
-	return r.mysql.InsertTask(ctx, task)
+func (r *Task) Create(ctx context.Context, task domain.Task) error {
+	return r.mysql.CreateTask(ctx, task)
 }
 
 func (r *Task) CreateFromRequirement(ctx context.Context, id string, build func(title string) (domain.Task, error)) (domain.Task, bool, error) {
-	return r.mysql.InsertTaskFromRequirement(ctx, id, build)
+	return r.mysql.CreateTaskFromRequirement(ctx, id, build)
 }
