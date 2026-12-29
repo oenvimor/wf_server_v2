@@ -42,6 +42,7 @@ type OllamaService interface {
 type CodexService interface {
 	ReadThread(ctx context.Context, threadID string) (codex.ThreadReadResponse, error)
 	StartTrackedTurn(ctx context.Context, threadID, text string) (string, <-chan codex.TurnCompleted, error)
+	SubscribeTurn(threadID, turnID string) (<-chan codex.TurnDelta, bool)
 	StartThread(ctx context.Context, cwd string) (string, error)
 }
 

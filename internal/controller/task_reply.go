@@ -28,6 +28,8 @@ func (h *Task) StreamReply(c *gin.Context) {
 	c.Header("Cache-Control", "no-cache")
 	c.Header("X-Accel-Buffering", "no")
 	c.Status(http.StatusOK)
+	// 活跃轮次优先走 Codex 增量事件，连接较晚时退回 thread/read 的最终正文。
+	deltas, _ := h.service.SubscribeReply(threadID, turnID)
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	var readErr error
@@ -35,6 +37,32 @@ func (h *Task) StreamReply(c *gin.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if deltas != nil {
+			select {
+			case delta, ok := <-deltas:
+				if !ok {
+					deltas = nil
+					continue
+				}
+				payload, marshalErr := json.Marshal(response.TaskReplyDeltaResponse{
+					ThreadID: threadID,
+					TurnID:   turnID,
+					Text:     delta.Text,
+					Status:   "streaming",
+				})
+				if marshalErr == nil {
+					_, marshalErr = fmt.Fprintf(c.Writer, "event:reply_delta\ndata:%s\n\n", payload)
+				}
+				if marshalErr != nil {
+					return
+				}
+				c.Writer.Flush()
+				log.Printf("trace_id=%s thread_id=%s turn_id=%s event=reply_delta text_bytes=%d", trace.ID(ctx), threadID, turnID, len(delta.Text))
+				continue
+			default:
+			}
+		}
+
 		text, status, err := h.service.ReadReply(ctx, threadID, turnID)
 		if ctx.Err() != nil {
 			return
@@ -62,6 +90,19 @@ func (h *Task) StreamReply(c *gin.Context) {
 		}
 		c.Writer.Flush()
 		select {
+		case delta, ok := <-deltas:
+			if !ok {
+				deltas = nil
+				continue
+			}
+			payload, marshalErr := json.Marshal(response.TaskReplyDeltaResponse{ThreadID: threadID, TurnID: turnID, Text: delta.Text, Status: "streaming"})
+			if marshalErr == nil {
+				_, marshalErr = fmt.Fprintf(c.Writer, "event:reply_delta\ndata:%s\n\n", payload)
+			}
+			if marshalErr != nil {
+				return
+			}
+			c.Writer.Flush()
 		case <-ctx.Done():
 			return
 		case <-ticker.C:

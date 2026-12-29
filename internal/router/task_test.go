@@ -295,6 +295,10 @@ func (c *codexServiceStub) StartTrackedTurn(ctx context.Context, threadID, text 
 	return "turn-test", c.completion, nil
 }
 
+func (c *codexServiceStub) SubscribeTurn(threadID, turnID string) (<-chan codexclient.TurnDelta, bool) {
+	return nil, false
+}
+
 type codexServiceStub struct {
 	completion           <-chan codexclient.TurnCompleted
 	store                *taskStoreStub

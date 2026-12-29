@@ -77,6 +77,6 @@ curl -i http://127.0.0.1:8788/api/tasks \
 
 ## 通过 SSE 获取回复
 
-创建任务后，用返回的 `threadId` 和 `turnId` 连接 `GET /api/threads/reply?threadId=...&turnId=...`。服务从 Codex 会话历史中读取指定轮次，等待期间发送 SSE 注释保活。轮次结束时发送一条 `reply` 事件并关闭连接。事件的 JSON 数据包含 `threadId`、`turnId`、`text` 和 `status`。连续读取失败时发送 `reply_error`。单次连接最长等待 10 分钟。
+创建任务后，用返回的 `threadId` 和 `turnId` 连接 `GET /api/threads/reply?threadId=...&turnId=...`。服务通过 Codex 增量事件发送 `reply_delta`，每条事件的 JSON 数据包含 `threadId`、`turnId`、`text` 和 `status`。轮次结束时发送一条包含完整正文的 `reply` 事件并关闭连接。等待期间发送 SSE 注释保活，连续读取失败时发送 `reply_error`。单次连接最长等待 10 分钟。
 
-浏览器可用 `EventSource` 监听 `reply` 和 `reply_error`，收到后调用 `close()`。再次连接时仍按相同轮次从 Codex 读取正文。
+浏览器可用 `EventSource` 监听 `reply_delta`、`reply` 和 `reply_error`。收到 `reply` 后调用 `close()`。再次连接时仍按相同轮次从 Codex 读取正文。

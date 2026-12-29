@@ -4,10 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+
+	codex "wf_codex"
 )
 
 type replyThread struct {
 	Turns []replyTurn `json:"turns"`
+}
+
+// SubscribeReply 暴露 Codex 当前轮次的增量输出，最终正文仍通过 ReadReply 读取。
+func (s *Task) SubscribeReply(threadID, turnID string) (<-chan codex.TurnDelta, bool) {
+	return s.codexService.SubscribeTurn(threadID, turnID)
 }
 
 type replyTurn struct {
