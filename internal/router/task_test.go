@@ -124,12 +124,11 @@ func TestCreateTaskValidation(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"threadId":"thread-test","turn":{"id":"turn-test","status":"completed"}}`), &event); err != nil {
 			t.Fatal(err)
 		}
-		event.ReplyText = "完整回复"
 		events <- event
 		close(events)
 		updates := make(chan string, 1)
 		localStore := &taskStoreStub{onCompletion: func(ctx context.Context, task domain.Task) {
-			if task.Status != "completed" || task.TurnID != "turn-test" || task.ReplyText != "完整回复" {
+			if task.Status != "completed" || task.TurnID != "turn-test" {
 				t.Errorf("unexpected update: %+v", task)
 			}
 			updates <- trace.ID(ctx)

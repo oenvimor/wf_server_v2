@@ -73,4 +73,4 @@ curl -i http://127.0.0.1:8788/api/tasks \
   --json '{"repositoryPath":"/absolute/path/to/workspace","requirement":"支持任务创建"}'
 ```
 
-Codex 的完整文本回复随最终状态保存到 `workflow_tasks.reply_text`。升级前使用 `go run ./cmd/migrate` 添加字段。
+会话内容由 Codex 管理。通过任务保存的 `threadId` 调用 `wf_codex.Service.ReadThread` 读取会话和轮次内容，工作台数据库仅保存任务执行状态和关联 ID。

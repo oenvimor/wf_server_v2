@@ -75,6 +75,6 @@ func (m *MySQL) UpdateTaskExecution(ctx context.Context, task domain.Task) error
 func (m *MySQL) UpdateTaskCompletion(ctx context.Context, task domain.Task) error {
 	return m.db.WithContext(ctx).Model(&taskRecord{}).
 		Where("id = ? AND thread_id = ? AND turn_id = ? AND status = ?", task.ID, task.ThreadID, task.TurnID, "running").
-		Select("Status", "ReplyText", "UpdatedAt").
-		Updates(taskRecord{Status: task.Status, ReplyText: task.ReplyText}).Error
+		Select("Status", "UpdatedAt").
+		Updates(taskRecord{Status: task.Status}).Error
 }

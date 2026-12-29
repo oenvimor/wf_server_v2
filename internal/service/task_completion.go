@@ -17,7 +17,6 @@ func (s *Task) awaitCompletion(ctx context.Context, task domain.Task, completion
 		return
 	}
 	task.Status = event.Turn.Status
-	task.ReplyText = event.ReplyText
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	start := time.Now()
