@@ -37,7 +37,7 @@ func (h *Task) Create(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	task, created, err := h.service.Create(ctx, service.CreateTaskParams(req))
+	task, created, err := h.service.CreateTask(ctx, service.CreateTaskParams(req))
 	if err != nil {
 		var invalid *service.TaskValidationError
 		switch {

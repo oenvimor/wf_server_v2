@@ -70,3 +70,11 @@ func (m *MySQL) UpdateTaskExecution(ctx context.Context, task domain.Task) error
 	}
 	return nil
 }
+
+// 仅更新同一轮仍在运行的任务，重复通知不覆盖最终状态。
+func (m *MySQL) UpdateTaskCompletion(ctx context.Context, task domain.Task) error {
+	return m.db.WithContext(ctx).Model(&taskRecord{}).
+		Where("id = ? AND thread_id = ? AND turn_id = ? AND status = ?", task.ID, task.ThreadID, task.TurnID, "running").
+		Select("Status", "ReplyText", "UpdatedAt").
+		Updates(taskRecord{Status: task.Status, ReplyText: task.ReplyText}).Error
+}

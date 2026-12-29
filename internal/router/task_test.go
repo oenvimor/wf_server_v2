@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	codexclient "wf_codex"
 	"wf_common/trace"
 
 	"wf_server_v2/internal/controller"
@@ -116,6 +118,38 @@ func TestCreateTaskValidation(t *testing.T) {
 		post(503, "task_turn_update_failed")
 		store.updateErr = nil
 	})
+	t.Run("completion waits for execution update", func(t *testing.T) {
+		events := make(chan codexclient.TurnCompleted, 1)
+		var event codexclient.TurnCompleted
+		if err := json.Unmarshal([]byte(`{"threadId":"thread-test","turn":{"id":"turn-test","status":"completed"}}`), &event); err != nil {
+			t.Fatal(err)
+		}
+		event.ReplyText = "完整回复"
+		events <- event
+		close(events)
+		updates := make(chan string, 1)
+		localStore := &taskStoreStub{onCompletion: func(ctx context.Context, task domain.Task) {
+			if task.Status != "completed" || task.TurnID != "turn-test" || task.ReplyText != "完整回复" {
+				t.Errorf("unexpected update: %+v", task)
+			}
+			updates <- trace.ID(ctx)
+		}}
+		localCodex := &codexServiceStub{store: localStore, completion: events}
+		localEngine := New(nil, controller.NewTask(service.NewTask(localStore, model, localCodex)))
+		res := httptest.NewRecorder()
+		localEngine.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(valid)))
+		if res.Code != http.StatusCreated || localStore.saved.Status != "running" {
+			t.Fatal(res.Code, res.Body, localStore.saved)
+		}
+		select {
+		case id := <-updates:
+			if id == "" || id != res.Header().Get(trace.Header) {
+				t.Fatal("completion trace mismatch", id)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("completion was not processed")
+		}
+	})
 	tests := []struct {
 		name, contentType, body, code string
 		status                        int
@@ -220,6 +254,7 @@ func runGit(t *testing.T, dir string, args ...string) {
 }
 
 type taskStoreStub struct {
+	onCompletion  func(context.Context, domain.Task)
 	saved         domain.Task
 	updateTraceID string
 	updateErr     error
@@ -249,19 +284,20 @@ func (s *taskStoreStub) CreateFromRequirement(ctx context.Context, id string, bu
 	return task, true, s.Create(ctx, task)
 }
 
-func (c *codexServiceStub) StartTurn(ctx context.Context, threadID, text string) (string, error) {
+func (c *codexServiceStub) StartTrackedTurn(ctx context.Context, threadID, text string) (string, <-chan codexclient.TurnCompleted, error) {
 	c.turnTraceID = trace.ID(ctx)
 	c.message = text
 	if c.store.saved.Status != "pending" || threadID != c.store.saved.ThreadID {
-		return "", domain.ErrTurnStart
+		return "", nil, domain.ErrTurnStart
 	}
 	if c.turnErr != nil {
-		return "", c.turnErr
+		return "", nil, c.turnErr
 	}
-	return "turn-test", nil
+	return "turn-test", c.completion, nil
 }
 
 type codexServiceStub struct {
+	completion           <-chan codexclient.TurnCompleted
 	store                *taskStoreStub
 	turnTraceID, message string
 	turnErr              error
@@ -284,4 +320,11 @@ type ollamaServiceStub struct {
 func (s ollamaServiceStub) GenerateTaskTitle(ctx context.Context, _ string) (string, error) {
 	s.onGenerate(ctx)
 	return "任务创建", nil
+}
+
+func (s *taskStoreStub) UpdateTaskCompletion(ctx context.Context, task domain.Task) error {
+	if s.onCompletion != nil {
+		s.onCompletion(ctx, task)
+	}
+	return nil
 }

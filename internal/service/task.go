@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	codex "wf_codex"
 	"wf_common/trace"
 
 	"wf_server_v2/internal/domain"
@@ -28,6 +29,7 @@ type CreateTaskParams struct {
 }
 
 type TaskStore interface {
+	UpdateTaskCompletion(ctx context.Context, task domain.Task) error
 	UpdateTaskExecution(ctx context.Context, task domain.Task) error
 	Create(context.Context, domain.Task) error
 	CreateFromRequirement(ctx context.Context, id string, build func(title string) (domain.Task, error)) (domain.Task, bool, error)
@@ -38,7 +40,7 @@ type OllamaService interface {
 }
 
 type CodexService interface {
-	StartTurn(ctx context.Context, threadID, text string) (string, error)
+	StartTrackedTurn(ctx context.Context, threadID, text string) (string, <-chan codex.TurnCompleted, error)
 	StartThread(ctx context.Context, cwd string) (string, error)
 }
 
@@ -60,7 +62,7 @@ func (e *TaskValidationError) Error() string {
 	return e.Message
 }
 
-func (s *Task) Create(ctx context.Context, params CreateTaskParams) (domain.Task, bool, error) {
+func (s *Task) CreateTask(ctx context.Context, params CreateTaskParams) (domain.Task, bool, error) {
 	params, err := s.ValidateCreate(ctx, params)
 	if err != nil {
 		return domain.Task{}, false, &TaskValidationError{Message: err.Error()}
@@ -111,7 +113,7 @@ func (s *Task) sendRequirement(ctx context.Context, task domain.Task) (domain.Ta
 	// 已落库的任务即使 HTTP 客户端断开也要完成发送和状态回写。
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	id, sendErr := s.codexService.StartTurn(sendCtx, task.ThreadID, message)
+	id, completion, sendErr := s.codexService.StartTrackedTurn(sendCtx, task.ThreadID, message)
 	task.TurnID = id
 	if sendErr == nil && id == "" {
 		sendErr = errors.New("Codex 未返回 turnId")
@@ -125,6 +127,9 @@ func (s *Task) sendRequirement(ctx context.Context, task domain.Task) (domain.Ta
 	if err := s.repo.UpdateTaskExecution(saveCtx, task); err != nil {
 		log.Printf("trace_id=%s task_id=%s turn_id=%s 保存发送状态失败：%v，发送错误：%v", trace.ID(ctx), task.ID, id, err, sendErr)
 		return task, true, err
+	}
+	if completion != nil && sendErr == nil {
+		go s.awaitCompletion(context.WithoutCancel(ctx), task, completion)
 	}
 	if sendErr != nil {
 		return task, true, fmt.Errorf("%w: %w", domain.ErrTurnStart, sendErr)

@@ -12,6 +12,7 @@ var ErrTurnStart = errors.New("发送 Codex 消息失败")
 var ErrThreadStart = errors.New("创建 Codex 会话失败")
 
 type Task struct {
+	ReplyText              string    `json:"replyText"`
 	TurnID                 string    `json:"turnId"`
 	ThreadID               string    `json:"threadId"`
 	ID                     string    `json:"id"`
