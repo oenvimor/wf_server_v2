@@ -27,7 +27,7 @@ go run ./cmd/server
 
 已有本地 `.env.local` 时，也可以执行 `source ./.env.local` 加载连接配置。该文件由 Git 忽略。
 
-默认监听 `127.0.0.1:8788`，可用 `WF_V2_HTTP_ADDR` 覆盖。
+默认监听 `127.0.0.1:8788`，可用 `WF_V2_HTTP_ADDR` 覆盖。服务日志同时输出到终端和日志文件。每次启动时在 `logs/` 下按本地启动时间新建文件，例如 `202612291043.log`。同一分钟重复启动时依次加上 `-2`、`-3` 等后缀。进程运行期间持续写入该文件。设置 `WF_V2_LOG_FILE` 可指定目录和文件名前缀，例如 `/tmp/workflow/server.log` 会生成 `/tmp/workflow/server-202612291043.log`。
 
 ```sh
 curl -i http://127.0.0.1:8788/api/health
@@ -74,3 +74,9 @@ curl -i http://127.0.0.1:8788/api/tasks \
 ```
 
 会话内容由 Codex 管理。通过任务保存的 `threadId` 调用 `wf_codex.Service.ReadThread` 读取会话和轮次内容，工作台数据库仅保存任务执行状态和关联 ID。
+
+## 通过 SSE 获取回复
+
+创建任务后，用返回的 `threadId` 和 `turnId` 连接 `GET /api/threads/reply?threadId=...&turnId=...`。服务从 Codex 会话历史中读取指定轮次，等待期间发送 SSE 注释保活。轮次结束时发送一条 `reply` 事件并关闭连接。事件的 JSON 数据包含 `threadId`、`turnId`、`text` 和 `status`。连续读取失败时发送 `reply_error`。单次连接最长等待 10 分钟。
+
+浏览器可用 `EventSource` 监听 `reply` 和 `reply_error`，收到后调用 `close()`。再次连接时仍按相同轮次从 Codex 读取正文。

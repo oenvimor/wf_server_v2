@@ -32,6 +32,7 @@ func New(health *controller.Health, task *controller.Task) *gin.Engine {
 	api := engine.Group("/api")
 	api.GET("/health", health.Check)
 	api.POST("/tasks", task.Create)
+	api.GET("/threads/reply", task.StreamReply)
 
 	return engine
 }

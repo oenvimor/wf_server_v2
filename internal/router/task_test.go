@@ -327,3 +327,17 @@ func (s *taskStoreStub) UpdateTaskCompletion(ctx context.Context, task domain.Ta
 	}
 	return nil
 }
+
+func (c *codexServiceStub) ReadThread(context.Context, string) (codexclient.ThreadReadResponse, error) {
+	return codexclient.ThreadReadResponse{Thread: json.RawMessage(`{"turns":[{"id":"old","status":"completed","items":[{"type":"agentMessage","text":"旧回复"}]},{"id":"turn-test","status":"completed","items":[{"type":"agentMessage","text":"完整回复"},{"type":"userMessage","text":"不要输出"}]}]}`)}, nil
+}
+
+func TestStreamReply(t *testing.T) {
+	engine := New(nil, controller.NewTask(service.NewTask(nil, nil, &codexServiceStub{})))
+	res := httptest.NewRecorder()
+	engine.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/threads/reply?threadId=thread-test&turnId=turn-test", nil))
+	stream := res.Body.String()
+	if res.Code != 200 || !strings.HasPrefix(res.Header().Get("Content-Type"), "text/event-stream") || !strings.Contains(stream, "event:reply") || !strings.Contains(stream, "完整回复") || strings.Contains(stream, "旧回复") || strings.Contains(stream, "不要输出") {
+		t.Fatalf("unexpected SSE response: %d %s", res.Code, stream)
+	}
+}
