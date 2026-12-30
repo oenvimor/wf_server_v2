@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	codex "wf_codex"
 	"wf_common/trace"
 	"wf_server_v2/internal/response"
 )
@@ -33,6 +34,22 @@ func (h *Task) StreamReply(c *gin.Context) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	var readErr error
+	writeDelta := func(delta codex.TurnDelta) error {
+		payload, err := json.Marshal(response.TaskReplyDeltaResponse{
+			ThreadID: threadID,
+			TurnID:   turnID,
+			Text:     delta.Text,
+			Status:   "streaming",
+		})
+		if err == nil {
+			_, err = fmt.Fprintf(c.Writer, "event:reply_delta\ndata:%s\n\n", payload)
+		}
+		if err == nil {
+			c.Writer.Flush()
+			log.Printf("trace_id=%s thread_id=%s turn_id=%s event=reply_delta text_bytes=%d", trace.ID(ctx), threadID, turnID, len(delta.Text))
+		}
+		return err
+	}
 	for {
 		if ctx.Err() != nil {
 			return
@@ -44,22 +61,18 @@ func (h *Task) StreamReply(c *gin.Context) {
 					deltas = nil
 					continue
 				}
-				payload, marshalErr := json.Marshal(response.TaskReplyDeltaResponse{
-					ThreadID: threadID,
-					TurnID:   turnID,
-					Text:     delta.Text,
-					Status:   "streaming",
-				})
-				if marshalErr == nil {
-					_, marshalErr = fmt.Fprintf(c.Writer, "event:reply_delta\ndata:%s\n\n", payload)
+				if err := writeDelta(delta); err != nil {
+					return
 				}
-				if marshalErr != nil {
+				continue
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := c.Writer.WriteString(": waiting\n\n"); err != nil {
 					return
 				}
 				c.Writer.Flush()
-				log.Printf("trace_id=%s thread_id=%s turn_id=%s event=reply_delta text_bytes=%d", trace.ID(ctx), threadID, turnID, len(delta.Text))
 				continue
-			default:
 			}
 		}
 
@@ -90,19 +103,6 @@ func (h *Task) StreamReply(c *gin.Context) {
 		}
 		c.Writer.Flush()
 		select {
-		case delta, ok := <-deltas:
-			if !ok {
-				deltas = nil
-				continue
-			}
-			payload, marshalErr := json.Marshal(response.TaskReplyDeltaResponse{ThreadID: threadID, TurnID: turnID, Text: delta.Text, Status: "streaming"})
-			if marshalErr == nil {
-				_, marshalErr = fmt.Fprintf(c.Writer, "event:reply_delta\ndata:%s\n\n", payload)
-			}
-			if marshalErr != nil {
-				return
-			}
-			c.Writer.Flush()
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
