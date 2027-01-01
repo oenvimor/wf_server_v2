@@ -20,6 +20,8 @@ type Task struct {
 	Requirement            string    `json:"requirement"`
 	ImplementationApproach string    `json:"implementationApproach"`
 	RequirementID          *string   `json:"requirementId,omitempty"`
+	Model                  string    `json:"model,omitempty"`
+	Effort                 string    `json:"effort,omitempty"`
 	Status                 string    `json:"status"`
 	CreatedAt              time.Time `json:"createdAt"`
 	UpdatedAt              time.Time `json:"updatedAt"`

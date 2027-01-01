@@ -19,6 +19,8 @@ type CreateTaskRequest struct {
 	Requirement            string `json:"requirement"`
 	ImplementationApproach string `json:"implementationApproach"`
 	RequirementID          string `json:"requirementId"`
+	Model                  string `json:"model"`
+	Effort                 string `json:"effort"`
 }
 
 type Task struct {

@@ -21,6 +21,8 @@ type taskRecord struct {
 	Requirement            string    `gorm:"type:longtext;not null"`
 	ImplementationApproach string    `gorm:"type:longtext;not null"`
 	RequirementID          *string   `gorm:"type:char(36);uniqueIndex:uq_workflow_tasks_requirement_id"`
+	Model                  string    `gorm:"type:varchar(128)"`
+	Effort                 string    `gorm:"type:varchar(32)"`
 	Status                 string    `gorm:"type:varchar(32);not null"`
 	CreatedAt              time.Time `gorm:"type:datetime(6);not null"`
 	UpdatedAt              time.Time `gorm:"type:datetime(6);not null"`

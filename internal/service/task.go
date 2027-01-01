@@ -26,6 +26,8 @@ type CreateTaskParams struct {
 	Requirement            string
 	ImplementationApproach string
 	RequirementID          string
+	Model                  string
+	Effort                 string
 }
 
 type TaskStore interface {
@@ -40,10 +42,14 @@ type OllamaService interface {
 }
 
 type CodexService interface {
+	ListModels(context.Context, codex.ModelListRequest) (codex.ModelListResponse, error)
 	ReadThread(ctx context.Context, threadID string) (codex.ThreadReadResponse, error)
 	StartTrackedTurn(ctx context.Context, threadID, text string) (string, <-chan codex.TurnCompleted, error)
 	SubscribeTurn(threadID, turnID string) (<-chan codex.TurnDelta, bool)
 	StartThread(ctx context.Context, cwd string) (string, error)
+}
+type codexTurnOptionsService interface {
+	StartTrackedTurnWithOptions(context.Context, string, string, codex.TurnOptions) (string, <-chan codex.TurnCompleted, error)
 }
 
 type Task struct {
@@ -84,6 +90,8 @@ func (s *Task) createPending(ctx context.Context, params CreateTaskParams) (doma
 		RepositoryPath:         params.RepositoryPath,
 		Requirement:            params.Requirement,
 		ImplementationApproach: params.ImplementationApproach,
+		Model:                  params.Model,
+		Effort:                 params.Effort,
 		Status:                 "pending",
 		CreatedAt:              now,
 		UpdatedAt:              now,
@@ -115,7 +123,14 @@ func (s *Task) sendRequirement(ctx context.Context, task domain.Task) (domain.Ta
 	// 已落库的任务即使 HTTP 客户端断开也要完成发送和状态回写。
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	id, completion, sendErr := s.codexService.StartTrackedTurn(sendCtx, task.ThreadID, message)
+	var id string
+	var completion <-chan codex.TurnCompleted
+	var sendErr error
+	if svc, ok := s.codexService.(codexTurnOptionsService); ok {
+		id, completion, sendErr = svc.StartTrackedTurnWithOptions(sendCtx, task.ThreadID, message, codex.TurnOptions{Model: task.Model, Effort: task.Effort})
+	} else {
+		id, completion, sendErr = s.codexService.StartTrackedTurn(sendCtx, task.ThreadID, message)
+	}
 	task.TurnID = id
 	if sendErr == nil && id == "" {
 		sendErr = errors.New("Codex 未返回 turnId")
@@ -181,6 +196,8 @@ func (s *Task) ValidateCreate(ctx context.Context, params CreateTaskParams) (Cre
 	params.RepositoryPath = strings.TrimSpace(params.RepositoryPath)
 	params.Requirement = strings.TrimSpace(params.Requirement)
 	params.ImplementationApproach = strings.TrimSpace(params.ImplementationApproach)
+	params.Model = strings.TrimSpace(params.Model)
+	params.Effort = strings.TrimSpace(params.Effort)
 	params.RequirementID = strings.TrimSpace(params.RequirementID)
 
 	if !filepath.IsAbs(params.RepositoryPath) {

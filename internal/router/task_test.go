@@ -345,3 +345,7 @@ func TestStreamReply(t *testing.T) {
 		t.Fatalf("unexpected SSE response: %d %s", res.Code, stream)
 	}
 }
+
+func (c *codexServiceStub) ListModels(context.Context, codexclient.ModelListRequest) (codexclient.ModelListResponse, error) {
+	return codexclient.ModelListResponse{}, nil
+}
